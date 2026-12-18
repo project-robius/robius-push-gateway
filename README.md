@@ -179,9 +179,8 @@ UnifiedPush distributors, which may then refuse the homeserver's unsigned pushes
 pushers for endpoints on `https://fcm.googleapis.com/fcm/send/` here. A UnifiedPush distributor's
 endpoints use its own gateway: this one rejects them, and the homeserver would delete the pusher.
 
-Robrix sets its APNs pushers this way. Its Android side is being wired up now: it will register
-Google Play services with this VAPID public key, and point its FCM pushers here with `p256dh` and
-`auth`.
+Robrix sets its pushers this way: APNs pushers on iOS and macOS, and, on Android with Google Play
+services, FCM pushers registered with this VAPID public key and sent here with `p256dh` and `auth`.
 
 ## Keeping the keys
 
