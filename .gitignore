@@ -1,0 +1,6 @@
+node_modules/
+.wrangler/
+# Secrets for `wrangler dev`, and key files, which belong outside the repository.
+.dev.vars*
+.env*
+*.p8

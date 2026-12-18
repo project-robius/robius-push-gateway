@@ -1,0 +1,28 @@
+# A Matrix push gateway on Cloudflare Workers. See README.md for how to deploy it.
+name = "robius-push-gateway"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# Keeps the workers.dev address when a custom domain is added (Wrangler turns it off then by
+# default), so pushers that use it keep working.
+workers_dev = true
+# To also serve the gateway on a domain of the same Cloudflare account, e.g. push.robius.rs (see
+# README.md about Bot Fight Mode first):
+# routes = [{ pattern = "push.robius.rs", custom_domain = true }]
+
+# Keeps the Worker's logs (failed and rejected pushes) for a few days, in the dashboard.
+[observability]
+enabled = true
+
+# The GOSIM deployment's settings. See README.md.
+[vars]
+# The APNs key's ID and its Apple team. The key itself is the APNS_KEY secret.
+APNS_KEY_ID = "SU7V2FR6S5"
+APNS_TEAM_ID = "HMX6XGJZ3R"
+# The bundle IDs the gateway sends APNs pushes for, separated by commas.
+APNS_TOPICS = "rs.robius.robrix"
+# The VAPID public key that apps register with Google Play services. The private key is the
+# VAPID_PRIVATE_KEY secret.
+VAPID_PUBLIC_KEY = "BPJk2uuKRooJE1JaqtCmixoJUNcf2Oivz9PRk3mbJ31c92m96hLUafyqtVC1VB17WdF7FZOqtxdk3eWbSiG8ths"
+# A contact for push services, a mailto: or https: URL (RFC 8292).
+VAPID_SUBJECT = "https://github.com/project-robius/robius-push-gateway"

@@ -1,0 +1,68 @@
+## Sygnal config for sending Matrix pushes to APNs (iOS and macOS), for the same pushers as the
+## Cloudflare Worker. See README.md next to this file. Replace every <...> before use, and
+## rs.robius.robrix (Robrix's bundle ID) with your app's.
+##
+## Apps register their pushers with the app ID `<bundle id>.apns` in builds signed for
+## distribution, whose pushes go to APNs's production servers, and `<bundle id>.apns.dev` in
+## builds signed for development, whose pushes go to APNs's sandbox.
+
+http:
+  ## Put Sygnal behind a TLS reverse proxy that forwards `/_matrix/push/v1/notify` to it.
+  ## In a container, use ['0.0.0.0'] and publish the port on the host's loopback address only.
+  bind_addresses: ['127.0.0.1']
+  port: 5000
+
+log:
+  setup:
+    version: 1
+    formatters:
+      normal:
+        format: "%(asctime)s [%(process)d] %(levelname)-5s %(name)s %(message)s"
+    handlers:
+      stderr:
+        class: "logging.StreamHandler"
+        formatter: "normal"
+        stream: "ext://sys.stderr"
+    loggers:
+      sygnal:
+        propagate: false
+        handlers: ["stderr"]
+        level: "INFO"
+      sygnal.access:
+        propagate: false
+        handlers: ["stderr"]
+        level: "INFO"
+    root:
+      handlers: ["stderr"]
+      level: "INFO"
+    disable_existing_loggers: false
+  access:
+    ## Set to true behind a reverse proxy, so the logs show the homeservers' addresses.
+    x_forwarded_for: true
+
+apps:
+  ## Builds signed for distribution: TestFlight, the App Store and Developer ID.
+  rs.robius.robrix.apns:
+    type: apns
+    platform: production
+    ## An APNs authentication key (.p8) from the Apple Developer portal, which works for both environments.
+    keyfile: </path/to/AuthKey_KEYID.p8>
+    key_id: <KEYID>
+    team_id: <TEAMID>
+    topic: rs.robius.robrix
+    ## A notification service extension only runs for pushes of type `alert`.
+    push_type: alert
+    ## Like the Worker, don't send the homeserver's unread counts: apps set their badge
+    ## themselves (Sygnal 0.17.0 or newer).
+    send_badge_counts: false
+
+  ## Builds signed for development, and the simulator.
+  rs.robius.robrix.apns.dev:
+    type: apns
+    platform: sandbox
+    keyfile: </path/to/AuthKey_KEYID.p8>
+    key_id: <KEYID>
+    team_id: <TEAMID>
+    topic: rs.robius.robrix
+    push_type: alert
+    send_badge_counts: false
