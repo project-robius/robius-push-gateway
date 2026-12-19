@@ -3,7 +3,8 @@
 A [Matrix push gateway](https://spec.matrix.org/latest/push-gateway-api/) that runs as a Cloudflare
 Worker, for Matrix apps that get push notifications with the `robius-push` crate from
 [Robius](https://github.com/project-robius/robius). Project Robius and the GOSIM Foundation deploy
-it on Cloudflare's free plan. Its first deployment serves [Robrix](https://github.com/project-robius/robrix).
+it on Cloudflare's free plan for [Robrix](https://github.com/project-robius/robrix), at
+`https://robius-push-gateway.gosim-foundation.workers.dev/_matrix/push/v1/notify`.
 
 Homeservers can't send pushes to Apple's Push Notification service (APNs) or to Firebase Cloud
 Messaging (FCM), which only take pushes signed with the app developer's keys. So each pusher names
@@ -72,9 +73,11 @@ npx wrangler secret put APNS_KEY < ~/apns/AuthKey_SU7V2FR6S5.p8
 npx wrangler secret put VAPID_PRIVATE_KEY < ~/apns/robrix_vapid_private_key.txt
 ```
 
-If Wrangler asks you to register a workers.dev subdomain, pick one, e.g. `gosim`. The gateway is
-then at `https://robius-push-gateway.<subdomain>.workers.dev/_matrix/push/v1/notify`. Each
-`secret put` deploys the Worker again with that secret.
+The gateway is then at `https://robius-push-gateway.<subdomain>.workers.dev/_matrix/push/v1/notify`,
+where the subdomain is the Cloudflare account's. On a new account, the first deploy names it after
+the Worker, `robius-push-gateway`, and prints a link to change it (GOSIM's is `gosim-foundation`).
+Change it before any app uses the address. Each `secret put` deploys the Worker again with that
+secret.
 
 To also serve it on a domain whose zone is in the same Cloudflare account, e.g. push.robius.rs,
 first check the zone's Bot Fight Mode (Security → Bots, or Security → Settings → Bot traffic). It
@@ -109,8 +112,8 @@ Google with working keys, and they said the device doesn't exist. If one answers
   wrong.
 - `Invalid PKCS8 input` or `Invalid EC key in JSON Web Key`: the `APNS_KEY` secret isn't the `.p8`
   file, or the `VAPID_PRIVATE_KEY` secret doesn't match `VAPID_PUBLIC_KEY`.
-- A network error for APNs: the Worker can't reach APNs over HTTP/2, which APNs requires (see
-  [Limits](#limits)).
+- A network error for APNs: the Worker can't reach APNs over HTTP/2, which APNs requires. It
+  could when this was written. If that changes, run [Sygnal](#sygnal-instead) for APNs.
 
 The dashboard keeps the Worker's logs of the last few days too, on its Observability page.
 `npx wrangler dev` runs the gateway on your computer at
@@ -199,10 +202,6 @@ backups of both key files outside this repository. Neither key expires.
   requests fail until midnight UTC, and homeservers try them again later. Anyone can POST to the
   gateway, so a flood could use up a day's requests: a rate-limiting rule on a custom domain, or
   the Workers Paid plan, prevents that.
-- **A deployed Worker may not reach APNs**, which only takes HTTP/2. This hasn't been tried yet,
-  and `wrangler dev` can't. The APNs check above settles it. If it fails, run
-  [Sygnal](#sygnal-instead) for APNs, point the apps' APNs pushers there, and keep this gateway for
-  FCM.
 - **APNs token updates.** Each Worker instance signs its own APNs token, and they only share the
   issue time, which changes every 30 minutes. APNs refuses a token that changes more often than
   every 20 minutes on one connection, with `429 TooManyProviderTokenUpdates`. That could happen if
