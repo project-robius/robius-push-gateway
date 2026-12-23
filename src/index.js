@@ -103,8 +103,8 @@ async function sendToDevice(notification, device, env) {
   return reject(device, 'unknown app ID');
 }
 
-// Returns whether a notification can wait until a sleeping device wakes up. Homeservers say so if its
-// push rule has no sound, but the pusher can ask for all of its notifications right away.
+// Returns whether a notification can wait until a sleeping Android device wakes up. Homeservers say so
+// if its push rule has no sound, but the pusher can ask for all of its notifications right away.
 function canWait(notification, device) {
   return notification.prio === 'low' && device.data?.prio !== 'high';
 }
@@ -145,7 +145,9 @@ async function sendApns(notification, device, topic, sandbox, env) {
       authorization: `bearer ${await getApnsJwt(env)}`,
       // Notification service extensions only run for alerts.
       'apns-push-type': 'alert',
-      'apns-priority': canWait(notification, device) ? '5' : '10',
+      // Even if the homeserver says it's low priority: APNs holds back anything below 10 while the app
+      // isn't in front, and only keeps the newest one for each app, so the others would never show.
+      'apns-priority': '10',
       'apns-topic': topic,
       'apns-expiration': String(Math.floor(Date.now() / 1000) + PUSH_TTL_SECONDS),
       'content-type': 'application/json',

@@ -21,8 +21,8 @@ don't need this.
 - **APNs, for iOS and macOS.** Pushers with the app ID `<bundle id>.apns` go to APNs's production
   servers, and those with `<bundle id>.apns.dev` to its sandbox, for the bundle IDs in
   `APNS_TOPICS`. The push is an alert made of the pusher's `default_payload` plus `room_id` and
-  `event_id`, as Sygnal sends for `event_id_only` pushers. Its priority is 10, or 5 for
-  low-priority notifications.
+  `event_id`, as Sygnal sends for `event_id_only` pushers. Its priority is always 10, because APNs
+  holds back pushes with a lower one while the app isn't in front, and drops all but the newest.
 - **FCM Web Push, for Android with Google Play services.** Pushers with the app ID
   `<app id>.webpush` and an endpoint on `https://fcm.googleapis.com/fcm/send/` as the pushkey go to
   FCM. The push is the notification JSON with only that device in it, as UnifiedPush's Matrix
@@ -39,9 +39,9 @@ gateway never sets the app's badge: notifications without an event (badge update
 Neither are pushes over 4096 bytes, which APNs and FCM refuse.
 
 Homeservers call a notification low priority (`"prio": "low"`) if its push rule has no sound, which by
-default goes for messages in unencrypted rooms with more than two people. A sleeping device may only
-get those once it wakes up. If an app makes a sound for them anyway, its pusher can ask for all of its
-notifications right away, with `"prio": "high"` in its data.
+default goes for messages in unencrypted rooms with more than two people. A sleeping Android device may
+only get those once it wakes up. If an app makes a sound for them anyway, its pusher can ask for all of
+its notifications right away, with `"prio": "high"` in its data.
 
 ## Deploying it
 
@@ -145,7 +145,8 @@ is secret: push requests and app builds contain them.
 
 An app sets a pusher (`POST /_matrix/client/v3/pushers/set`) for each account on each device, with
 `kind` `http`, `data.url` the gateway's address (`https://<host>/_matrix/push/v1/notify`), and
-`data.format` `event_id_only`. With `data.prio` `high`, low-priority notifications come right away too.
+`data.format` `event_id_only`. With `data.prio` `high`, low-priority notifications come right away on
+Android too.
 
 For APNs (iOS and macOS):
 
