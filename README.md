@@ -35,9 +35,10 @@ don't need this.
 Pushers that can never work, such as those with other app IDs, other endpoints or bundle IDs not in
 `APNS_TOPICS`, are answered as `rejected`, and so are devices that APNs or FCM say are gone: the
 homeserver then deletes those pushers. Other failures answer 502, so the homeserver sends the
-notification again later. APNs and FCM keep a push for a day while the device is offline. The
-gateway never sets the app's badge: notifications without an event (badge updates) aren't sent.
-Neither are pushes over 4096 bytes, which APNs and FCM refuse.
+notification again later. While a device is offline, APNs and FCM keep a push for up to 28 days,
+though APNs only keeps the newest one for each app. The gateway never sets the app's badge:
+notifications without an event (badge updates) aren't sent. Neither are pushes over 4096 bytes,
+which APNs and FCM refuse.
 
 Homeservers call a notification low priority (`"prio": "low"`) if its push rule has no sound, which by
 default goes for messages in unencrypted rooms with more than two people. A sleeping Android device may

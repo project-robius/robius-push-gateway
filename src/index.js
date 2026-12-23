@@ -12,9 +12,9 @@
 
 const NOTIFY_PATH = '/_matrix/push/v1/notify';
 
-// How long APNs and FCM keep a push for a device that's offline. A day-old message notification is
-// stale, and the app catches up on its own once it runs.
-const PUSH_TTL_SECONDS = 24 * 60 * 60;
+// How long APNs and FCM keep a push for a device that's offline: 28 days, the most that FCM allows.
+// APNs only keeps the newest one for each app, but the app can ask the homeserver for the others then.
+const PUSH_TTL_SECONDS = 28 * 24 * 60 * 60;
 // Homeservers send one device per notification. This bounds the requests one notification makes
 // (the free plan allows 50).
 const MAX_DEVICES = 20;
