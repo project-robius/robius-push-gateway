@@ -4,6 +4,7 @@ A [Matrix push gateway](https://spec.matrix.org/latest/push-gateway-api/) that r
 Worker, for Matrix apps that get push notifications with the `robius-push` crate from
 [Robius](https://github.com/project-robius/robius). Project Robius and the GOSIM Foundation deploy
 it on Cloudflare's free plan for [Robrix](https://github.com/project-robius/robrix), at
+`https://push.robius.rs/_matrix/push/v1/notify`. Older versions of Robrix use its other address,
 `https://robius-push-gateway.gosim-foundation.workers.dev/_matrix/push/v1/notify`.
 
 Homeservers can't send pushes to Apple's Push Notification service (APNs) or to Firebase Cloud
@@ -56,8 +57,9 @@ enough), and two keys:
 Keep the key files outside this repository. The GOSIM deployment keeps them in
 `~/apns/AuthKey_SU7V2FR6S5.p8` and `~/apns/robrix_vapid_private_key.txt`, the paths in the
 commands below. For a deployment of your own, put your values in `wrangler.toml` (see
-[Settings](#settings)). This creates a VAPID key pair: it writes the private key to the file you
-name, and prints the public key.
+[Settings](#settings)), and change or remove its `routes` line, which has GOSIM's domain. This
+creates a VAPID key pair: it writes the private key to the file you name, and prints the public
+key.
 
 ```sh
 node -e '
@@ -84,12 +86,17 @@ the Worker, `robius-push-gateway`, and prints a link to change it (GOSIM's is `g
 Change it before any app uses the address. Each `secret put` deploys the Worker again with that
 secret.
 
-To also serve it on a domain whose zone is in the same Cloudflare account, e.g. push.robius.rs,
-first check the zone's Bot Fight Mode (Security → Bots, or Security → Settings → Bot traffic). It
-must be off: it challenges requests that look automated, like a homeserver's POSTs, and can't be
-skipped for one path. Then uncomment the `routes` line in `wrangler.toml`, put in your domain, and
-run `npx wrangler deploy` again. The workers.dev address keeps working (`workers_dev = true`).
-Pushers keep the address their app set, so keep every address that released apps use working.
+To also serve it on a domain whose zone is in the same Cloudflare account, like GOSIM's
+push.robius.rs, first turn off two of the zone's settings, both under Security → Settings:
+
+- **Bot Fight Mode** challenges requests that look automated, like a homeserver's POSTs, and can't
+  be skipped for one path.
+- **Browser Integrity Check** blocks requests with a missing or unusual `User-Agent`, which a
+  homeserver may send. It's on by default, and always on for workers.dev addresses.
+
+Then put your domain in the `routes` line of `wrangler.toml`, and run `npx wrangler deploy` again.
+The workers.dev address keeps working (`workers_dev = true`). Pushers keep the address their app
+set, so keep every address that released apps use working.
 
 ## Checking that it works
 
@@ -120,7 +127,9 @@ Google with working keys, and they said the device doesn't exist. If one answers
 - A network error for APNs: the Worker can't reach APNs over HTTP/2, which APNs requires. It
   could when this was written. If that changes, run [Sygnal](#sygnal-instead) for APNs.
 
-The dashboard keeps the Worker's logs of the last few days too, on its Observability page.
+The dashboard keeps the Worker's own logs of the last few days too, on its Observability page: the
+pushes that failed or were rejected. It doesn't keep Cloudflare's log of every request, since that
+has the sender's IP address (`invocation_logs = false` in `wrangler.toml`).
 `npx wrangler dev` runs the gateway on your computer at
 `http://localhost:8787/_matrix/push/v1/notify`, with secrets from a `.dev.vars` file, but it can't
 reach APNs there.

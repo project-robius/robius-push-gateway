@@ -6,13 +6,18 @@ compatibility_date = "2026-12-01"
 # Keeps the workers.dev address when a custom domain is added (Wrangler turns it off then by
 # default), so pushers that use it keep working.
 workers_dev = true
-# To also serve the gateway on a domain of the same Cloudflare account, e.g. push.robius.rs (see
-# README.md about Bot Fight Mode first):
-# routes = [{ pattern = "push.robius.rs", custom_domain = true }]
+# GOSIM's own domain for the gateway. For a deployment of your own, put in a domain of the same
+# Cloudflare account (see README.md about its settings), or remove this line.
+routes = [{ pattern = "push.robius.rs", custom_domain = true }]
 
-# Keeps the Worker's logs (failed and rejected pushes) for a few days, in the dashboard.
+# Keeps the Worker's own logs (failed and rejected pushes) for a few days, in the dashboard, but not
+# Cloudflare's log of every request, since that has the sender's IP address.
 [observability]
 enabled = true
+
+[observability.logs]
+enabled = true
+invocation_logs = false
 
 # The GOSIM deployment's settings. See README.md.
 [vars]
