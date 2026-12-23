@@ -103,6 +103,12 @@ async function sendToDevice(notification, device, env) {
   return reject(device, 'unknown app ID');
 }
 
+// Returns whether a notification can wait until a sleeping device wakes up. Homeservers say so if its
+// push rule has no sound, but the pusher can ask for all of its notifications right away.
+function canWait(notification, device) {
+  return notification.prio === 'low' && device.data?.prio !== 'high';
+}
+
 // APNs
 
 async function sendApns(notification, device, topic, sandbox, env) {
@@ -139,7 +145,7 @@ async function sendApns(notification, device, topic, sandbox, env) {
       authorization: `bearer ${await getApnsJwt(env)}`,
       // Notification service extensions only run for alerts.
       'apns-push-type': 'alert',
-      'apns-priority': notification.prio === 'low' ? '5' : '10',
+      'apns-priority': canWait(notification, device) ? '5' : '10',
       'apns-topic': topic,
       'apns-expiration': String(Math.floor(Date.now() / 1000) + PUSH_TTL_SECONDS),
       'content-type': 'application/json',
@@ -236,7 +242,7 @@ async function sendWebPush(notification, device, env) {
       // High-priority messages let the app work in the background at once (Android's temporary
       // allowlist); normal ones may wait while the device dozes. Badge updates (no event) can wait,
       // and FCM demotes apps whose high-priority messages show nothing.
-      urgency: notification.event_id && notification.prio !== 'low' ? 'high' : 'normal',
+      urgency: notification.event_id && !canWait(notification, device) ? 'high' : 'normal',
     },
     body,
     // Only ever send to FCM: a redirect is an error.
