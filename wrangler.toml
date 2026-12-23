@@ -6,6 +6,8 @@ compatibility_date = "2026-12-01"
 # Keeps the workers.dev address when a custom domain is added (Wrangler turns it off then by
 # default), so pushers that use it keep working.
 workers_dev = true
+# Otherwise, each old version of the gateway stays reachable at its own public address.
+preview_urls = false
 # GOSIM's own domain for the gateway. For a deployment of your own, put in a domain of the same
 # Cloudflare account (see README.md about its settings), or remove this line.
 routes = [{ pattern = "push.robius.rs", custom_domain = true }]
