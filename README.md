@@ -36,9 +36,13 @@ Pushers that can never work, such as those with other app IDs, other endpoints o
 `APNS_TOPICS`, are answered as `rejected`, and so are devices that APNs or FCM say are gone: the
 homeserver then deletes those pushers. Other failures answer 502, so the homeserver sends the
 notification again later. While a device is offline, APNs and FCM keep a push for up to 28 days,
-though APNs only keeps the newest one for each app. The gateway never sets the app's badge:
-notifications without an event (badge updates) aren't sent. Neither are pushes over 4096 bytes,
-which APNs and FCM refuse.
+though APNs only keeps the newest one for each app. Pushes over 4096 bytes aren't sent, since APNs and
+FCM refuse them.
+
+Homeservers also send badge updates, which don't name an event: they say that the number of rooms with
+unread messages changed, for example because the user read some on another device. FCM gets those like
+any other notification, with `Urgency: normal`. APNs only gets them for pushers with a `badge_payload`,
+and doesn't keep them for a device that's offline. The gateway never sets the app's badge itself.
 
 Homeservers call a notification low priority (`"prio": "low"`) if its push rule has no sound, which by
 default goes for messages in unencrypted rooms with more than two people. A sleeping Android device may
@@ -166,6 +170,9 @@ For APNs (iOS and macOS):
 - `data.default_payload` (optional): a JSON object, which the gateway adds `room_id` and `event_id`
   to. A notification service extension only runs if its `aps` has `"mutable-content": 1` and an
   alert. Robrix, for example, uses `{"aps":{"mutable-content":1,"alert":{"body":"New message"}}}`.
+- `data.badge_payload` (optional): a JSON object, which the gateway sends as it is for a badge update.
+  With `"mutable-content": 1` and an alert, it also runs the extension, which can then take down the
+  notifications of what the user read on another device, and hide the push itself.
 
 For FCM (Android with Google Play services):
 

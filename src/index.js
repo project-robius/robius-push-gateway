@@ -112,23 +112,25 @@ function canWait(notification, device) {
 // APNs
 
 async function sendApns(notification, device, topic, sandbox, env) {
-  // Without an event, it's a badge update. Apps set their badge themselves (like Sygnal with
-  // `send_badge_counts: false`).
-  if (typeof notification.event_id !== 'string') {
+  // Without an event, it's a badge update: the number of rooms with unread messages changed, for example
+  // because the user read some on another device. Only pushers that say what to send then get those.
+  const isBadgeUpdate = typeof notification.event_id !== 'string';
+  if (isBadgeUpdate && device.data?.badge_payload === undefined) {
     return SKIPPED;
   }
   const token = parseApnsToken(device.pushkey);
   if (!token) {
     return reject(device, 'not an APNs device token');
   }
-  const defaultPayload = device.data?.default_payload ?? {};
-  if (!isObject(defaultPayload)) {
-    return reject(device, 'default_payload is not an object');
+  const payloadKey = isBadgeUpdate ? 'badge_payload' : 'default_payload';
+  const pusherPayload = device.data?.[payloadKey] ?? {};
+  if (!isObject(pusherPayload)) {
+    return reject(device, `${payloadKey} is not an object`);
   }
   // What Sygnal sends for `event_id_only` pushers: the pusher's default payload (e.g. an alert that
   // the app's notification service extension replaces), plus the IDs the app reads.
   const payload = JSON.stringify({
-    ...defaultPayload,
+    ...pusherPayload,
     room_id: notification.room_id,
     event_id: notification.event_id,
   });
@@ -149,7 +151,9 @@ async function sendApns(notification, device, topic, sandbox, env) {
       // isn't in front, and only keeps the newest one for each app, so the others would never show.
       'apns-priority': '10',
       'apns-topic': topic,
-      'apns-expiration': String(Math.floor(Date.now() / 1000) + PUSH_TTL_SECONDS),
+      // While a device is offline, a badge update would take the place of the newest message that APNs
+      // keeps for the app, so it's only sent once.
+      'apns-expiration': isBadgeUpdate ? '0' : String(Math.floor(Date.now() / 1000) + PUSH_TTL_SECONDS),
       'content-type': 'application/json',
     },
     body: payload,
