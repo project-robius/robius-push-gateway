@@ -22,6 +22,9 @@ const PUSH_TTL_SECONDS = 28 * 24 * 60 * 60;
 const MAX_DEVICES = 20;
 // How long APNs or FCM get to answer before the homeserver is told to try again later.
 const SEND_TIMEOUT_MS = 10_000;
+// Homeservers send a notification again after an error, but never a badge update, so the gateway tries
+// those again itself, after each of these delays. That fits into the 60 seconds that Synapse waits.
+const BADGE_UPDATE_RETRY_DELAYS_MS = [1_000, 3_000, 10_000];
 // APNs and FCM refuse bigger payloads.
 const APNS_MAX_PAYLOAD_BYTES = 4096;
 const WEB_PUSH_MAX_BODY_BYTES = 4096;
@@ -62,7 +65,8 @@ export default {
       });
     }
 
-    const results = await Promise.allSettled(devices.map((device) => sendToDevice(notification, device, env)));
+    const send = isBadgeUpdate(notification) ? sendBadgeUpdate : sendToDevice;
+    const results = await Promise.allSettled(devices.map((device) => send(notification, device, env)));
     const rejected = [];
     let failed = false;
     results.forEach((result, index) => {
@@ -80,6 +84,24 @@ export default {
     return jsonResponse(200, { rejected });
   },
 };
+
+// Returns whether a notification only says that the number of rooms with unread messages changed, for
+// example because the user read some on another device. Such a badge update doesn't name an event.
+function isBadgeUpdate(notification) {
+  return typeof notification.event_id !== 'string';
+}
+
+async function sendBadgeUpdate(notification, device, env) {
+  for (const delay of BADGE_UPDATE_RETRY_DELAYS_MS) {
+    try {
+      return await sendToDevice(notification, device, env);
+    } catch (error) {
+      console.warn(`Pushing to ${describe(device)} again in ${delay} ms: ${error}`);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+  return sendToDevice(notification, device, env);
+}
 
 async function sendToDevice(notification, device, env) {
   if (typeof device?.pushkey !== 'string') {
@@ -114,33 +136,38 @@ function canWait(notification, device) {
 // APNs
 
 async function sendApns(notification, device, topic, sandbox, env) {
-  // Without an event, it's a badge update: the number of rooms with unread messages changed, for example
-  // because the user read some on another device. Only pushers that say what to send then get those.
-  const isBadgeUpdate = typeof notification.event_id !== 'string';
-  if (isBadgeUpdate && device.data?.badge_payload === undefined) {
+  // Only pushers that say what to send for a badge update get those.
+  const isBadge = isBadgeUpdate(notification);
+  if (isBadge && device.data?.badge_payload === undefined) {
     return SKIPPED;
   }
   const token = parseApnsToken(device.pushkey);
   if (!token) {
     return reject(device, 'not an APNs device token');
   }
-  const payloadKey = isBadgeUpdate ? 'badge_payload' : 'default_payload';
+  const payloadKey = isBadge ? 'badge_payload' : 'default_payload';
   const pusherPayload = device.data?.[payloadKey] ?? {};
   if (!isObject(pusherPayload)) {
     return reject(device, `${payloadKey} is not an object`);
   }
   // What Sygnal sends for `event_id_only` pushers: the pusher's default payload (e.g. an alert that
-  // the app's notification service extension replaces), plus the IDs the app reads.
+  // the app's notification service extension replaces), plus the IDs the app reads. With `sent_at`, the
+  // app can tell whether the push had to wait for the device, and so may have taken the place of others.
   const payload = JSON.stringify({
     ...pusherPayload,
     room_id: notification.room_id,
     event_id: notification.event_id,
+    sent_at: Date.now(),
   });
   if (new TextEncoder().encode(payload).length > APNS_MAX_PAYLOAD_BYTES) {
     // The IDs count too, so other notifications may fit. Retrying this one wouldn't help.
     console.warn(`Dropped a notification too big for APNs for ${describe(device)}`);
     return SKIPPED;
   }
+
+  // While a device is offline, APNs only keeps the newest push for each app. A badge update would take
+  // the place of the newest message there, so it's only kept if the app then gets its messages itself.
+  const isKept = !isBadge || device.data.keep_badge_updates === true;
 
   const { jwt, port } = await getApnsJwt(env);
   const host = sandbox ? 'api.sandbox.push.apple.com' : 'api.push.apple.com';
@@ -154,9 +181,8 @@ async function sendApns(notification, device, topic, sandbox, env) {
       // isn't in front, and only keeps the newest one for each app, so the others would never show.
       'apns-priority': '10',
       'apns-topic': topic,
-      // While a device is offline, a badge update would take the place of the newest message that APNs
-      // keeps for the app, so it's only sent once.
-      'apns-expiration': isBadgeUpdate ? '0' : String(Math.floor(Date.now() / 1000) + PUSH_TTL_SECONDS),
+      // With 0, APNs only tries once.
+      'apns-expiration': isKept ? String(Math.floor(Date.now() / 1000) + PUSH_TTL_SECONDS) : '0',
       'content-type': 'application/json',
     },
     body: payload,

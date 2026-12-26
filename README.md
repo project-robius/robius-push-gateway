@@ -22,8 +22,9 @@ don't need this.
 - **APNs, for iOS and macOS.** Pushers with the app ID `<bundle id>.apns` go to APNs's production
   servers, and those with `<bundle id>.apns.dev` to its sandbox, for the bundle IDs in
   `APNS_TOPICS`. The push is an alert made of the pusher's `default_payload` plus `room_id` and
-  `event_id`, as Sygnal sends for `event_id_only` pushers. Its priority is always 10, because APNs
-  holds back pushes with a lower one while the app isn't in front, and drops all but the newest.
+  `event_id`, as Sygnal sends for `event_id_only` pushers, and `sent_at`, when the gateway sent it.
+  Its priority is always 10, because APNs holds back pushes with a lower one while the app isn't in
+  front, and drops all but the newest.
 - **FCM Web Push, for Android with Google Play services.** Pushers with the app ID
   `<app id>.webpush` and an endpoint on `https://fcm.googleapis.com/fcm/send/` as the pushkey go to
   FCM. The push is the notification JSON with only that device in it, as UnifiedPush's Matrix
@@ -42,7 +43,9 @@ FCM refuse them.
 Homeservers also send badge updates, which don't name an event: they say that the number of rooms with
 unread messages changed, for example because the user read some on another device. FCM gets those like
 any other notification, with `Urgency: normal`. APNs only gets them for pushers with a `badge_payload`,
-and doesn't keep them for a device that's offline. The gateway never sets the app's badge itself.
+and only keeps them for a device that's offline if the pusher asks for that with `keep_badge_updates`.
+After an error, homeservers don't send a badge update again, so the gateway tries up to four times.
+The gateway never sets the app's badge itself.
 
 Homeservers call a notification low priority (`"prio": "low"`) if its push rule has no sound, which by
 default goes for messages in unencrypted rooms with more than two people. A sleeping Android device may
@@ -168,12 +171,17 @@ For APNs (iOS and macOS):
 - `app_id`: `<bundle id>.apns` for builds signed for distribution (TestFlight, the App Store,
   Developer ID), or `<bundle id>.apns.dev` for builds signed for development and the simulator.
 - `pushkey`: the device token's bytes in padded base64, as Sygnal takes them. Hex also works here.
-- `data.default_payload` (optional): a JSON object, which the gateway adds `room_id` and `event_id`
-  to. A notification service extension only runs if its `aps` has `"mutable-content": 1` and an
-  alert. Robrix, for example, uses `{"aps":{"mutable-content":1,"alert":{"body":"New message"}}}`.
-- `data.badge_payload` (optional): a JSON object, which the gateway sends as it is for a badge update.
-  With `"mutable-content": 1` and an alert, it also runs the extension, which can then take down the
-  notifications of what the user read on another device, and hide the push itself.
+- `data.default_payload` (optional): a JSON object, which the gateway adds `room_id`, `event_id`, and
+  `sent_at` (in milliseconds since the Unix epoch) to. A notification service extension only runs if its
+  `aps` has `"mutable-content": 1` and an alert. Robrix, for example, uses
+  `{"aps":{"mutable-content":1,"alert":{"body":"New message"}}}`.
+- `data.badge_payload` (optional): a JSON object, which the gateway only adds `sent_at` to, for badge
+  updates. With `"mutable-content": 1` and an alert, it also runs the extension, which can then take down
+  the notifications of what the user read on another device, and hide the push itself.
+- `data.keep_badge_updates` (optional): `true` if APNs should also keep badge updates for a device that's
+  offline. Since it only keeps the newest push, that can take the place of the one for the newest message.
+  So only set it if the app, once it gets a badge update with an old `sent_at`, asks the homeserver for the
+  messages it missed.
 
 For FCM (Android with Google Play services):
 
