@@ -10,6 +10,8 @@
 //   services. The pushkey is an FCM endpoint registered with this gateway's VAPID key.
 // Pushkeys that can never work are answered as `rejected`, so the homeserver deletes their pushers.
 
+import { DurableObject } from 'cloudflare:workers';
+
 const NOTIFY_PATH = '/_matrix/push/v1/notify';
 
 // How long APNs and FCM keep a push for a device that's offline: 28 days, the most that FCM allows.
@@ -140,11 +142,12 @@ async function sendApns(notification, device, topic, sandbox, env) {
     return SKIPPED;
   }
 
+  const { jwt, port } = await getApnsJwt(env);
   const host = sandbox ? 'api.sandbox.push.apple.com' : 'api.push.apple.com';
-  const response = await fetch(`https://${host}/3/device/${token}`, {
+  const response = await fetch(`https://${host}:${port}/3/device/${token}`, {
     method: 'POST',
     headers: {
-      authorization: `bearer ${await getApnsJwt(env)}`,
+      authorization: `bearer ${jwt}`,
       // Notification service extensions only run for alerts.
       'apns-push-type': 'alert',
       // Even if the homeserver says it's low priority: APNs holds back anything below 10 while the app
@@ -182,34 +185,58 @@ function parseApnsToken(pushkey) {
   return bytes?.length ? Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('') : null;
 }
 
-// APNs takes a token for up to an hour, but answers 429 TooManyProviderTokenUpdates when the token
-// on a connection changes more often than every 20 minutes. Each Worker instance signs its own
-// token. They share only the issue time, which comes from the clock and changes every 30 minutes:
-// ECDSA signatures are random, so their tokens differ. If Cloudflare sends several instances'
-// pushes over one connection, APNs may refuse some. Those answer 502, so the homeserver sends them
-// again. README.md says how to spot this.
+// APNs takes a token for up to an hour. The gateway uses a new one every 30 minutes.
 const APNS_JWT_PERIOD_SECONDS = 30 * 60;
-let apnsKey;
-let apnsJwt = { iat: 0, jwt: '' };
+let apnsJwt = { iat: 0 };
 
+// Returns the token for APNs, and which of APNs's ports to use with it.
+//
+// On each connection, APNs only takes a new token every 20 minutes, and refuses pushes with any other
+// (429 TooManyProviderTokenUpdates). Cloudflare sends the pushes of several Worker instances over the
+// same connections, and a connection may only be a minute old when the next token is due. So:
+// - All instances use the same token. ECDSA signatures are random, so tokens that the instances sign
+//   themselves would differ. That's why a Durable Object signs them.
+// - Every other token goes to APNs's second port, 2197. So each connection only gets a new token every
+//   hour, and has had the one before for at least 30 minutes.
 async function getApnsJwt(env) {
   if (!env.APNS_KEY || !env.APNS_KEY_ID || !env.APNS_TEAM_ID) {
     throw new Error('APNs is not set up: set APNS_KEY, APNS_KEY_ID and APNS_TEAM_ID');
   }
-  const iat = Math.floor(Date.now() / 1000 / APNS_JWT_PERIOD_SECONDS) * APNS_JWT_PERIOD_SECONDS;
-  if (apnsJwt.iat !== iat) {
-    // The .p8 file is a PKCS #8 key in PEM. Accept it with escaped line breaks too.
-    apnsKey ??= await crypto.subtle.importKey(
-      'pkcs8',
-      decodeBase64(env.APNS_KEY.replace(/\\n/g, '\n').replace(/-----[^-]+-----|\s/g, '')),
-      { name: 'ECDSA', namedCurve: 'P-256' },
-      false,
-      ['sign'],
-    );
-    const jwt = await signJwt(apnsKey, { alg: 'ES256', kid: env.APNS_KEY_ID }, { iss: env.APNS_TEAM_ID, iat });
-    apnsJwt = { iat, jwt };
+  if (Date.now() / 1000 >= apnsJwt.iat + APNS_JWT_PERIOD_SECONDS) {
+    // The name changes with the settings, so a token signed with an old key is never used again.
+    const settings = new TextEncoder().encode([env.APNS_KEY, env.APNS_KEY_ID, env.APNS_TEAM_ID].join());
+    const name = encodeBase64Url(new Uint8Array(await crypto.subtle.digest('SHA-256', settings)));
+    apnsJwt = await env.APNS_JWT_SIGNER.getByName(name).getJwt();
   }
-  return apnsJwt.jwt;
+  return { jwt: apnsJwt.jwt, port: (apnsJwt.iat / APNS_JWT_PERIOD_SECONDS) % 2 ? 2197 : 443 };
+}
+
+// Signs the tokens for APNs for all of the Worker's instances.
+export class ApnsJwtSigner extends DurableObject {
+  async getJwt() {
+    // One call at a time, so that two calls can't sign different tokens.
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const iat = Math.floor(Date.now() / 1000 / APNS_JWT_PERIOD_SECONDS) * APNS_JWT_PERIOD_SECONDS;
+      let saved = await this.ctx.storage.get('jwt');
+      if (!saved || saved.iat < iat) {
+        saved = { iat, jwt: await signApnsJwt(this.env, iat) };
+        await this.ctx.storage.put('jwt', saved);
+      }
+      return saved;
+    });
+  }
+}
+
+async function signApnsJwt(env, iat) {
+  // The .p8 file is a PKCS #8 key in PEM. Accept it with escaped line breaks too.
+  const key = await crypto.subtle.importKey(
+    'pkcs8',
+    decodeBase64(env.APNS_KEY.replace(/\\n/g, '\n').replace(/-----[^-]+-----|\s/g, '')),
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    false,
+    ['sign'],
+  );
+  return signJwt(key, { alg: 'ES256', kid: env.APNS_KEY_ID }, { iss: env.APNS_TEAM_ID, iat });
 }
 
 // Web Push (FCM)

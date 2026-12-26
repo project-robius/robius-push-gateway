@@ -21,6 +21,15 @@ enabled = true
 enabled = true
 invocation_logs = false
 
+# Signs the APNs tokens for all of the Worker's instances. See `getApnsJwt` in src/index.js.
+[[durable_objects.bindings]]
+name = "APNS_JWT_SIGNER"
+class_name = "ApnsJwtSigner"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ApnsJwtSigner"]
+
 # The GOSIM deployment's settings. See README.md.
 [vars]
 # The APNs key's ID and its Apple team. The key itself is the APNS_KEY secret.

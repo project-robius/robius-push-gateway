@@ -89,7 +89,8 @@ The gateway is then at `https://robius-push-gateway.<subdomain>.workers.dev/_mat
 where the subdomain is the Cloudflare account's. On a new account, the first deploy names it after
 the Worker, `robius-push-gateway`, and prints a link to change it (GOSIM's is `gosim-foundation`).
 Change it before any app uses the address. Each `secret put` deploys the Worker again with that
-secret.
+secret. The first deploy also creates a Durable Object, which signs the APNs tokens for all of the
+Worker's instances. That's included in the free plan too.
 
 To also serve it on a domain whose zone is in the same Cloudflare account, like GOSIM's
 push.robius.rs, first turn off two of the zone's settings, both under Security → Settings:
@@ -225,13 +226,6 @@ backups of both key files outside this repository. Neither key expires.
   requests fail until midnight UTC, and homeservers try them again later. Anyone can POST to the
   gateway, so a flood could use up a day's requests: a rate-limiting rule on a custom domain, or
   the Workers Paid plan, prevents that.
-- **APNs token updates.** Each Worker instance signs its own APNs token, and they only share the
-  issue time, which changes every 30 minutes. APNs refuses a token that changes more often than
-  every 20 minutes on one connection, with `429 TooManyProviderTokenUpdates`. That could happen if
-  Cloudflare sends several instances' pushes over one connection. Those pushes answer 502 and the
-  homeserver sends them again, so they come late. To spot it in the first days, run
-  `npx wrangler tail | grep TooManyProviderTokenUpdates`, or search the Worker's logs in the
-  dashboard. If it shows up, the instances need to share one token, e.g. through Workers KV.
 - **Notification service extensions on iOS** can't drop a push without Apple's notification
   filtering entitlement (`com.apple.developer.usernotifications.filtering`, granted on request).
   So pushes for events that an app wouldn't show, like encrypted events that turn out not to
